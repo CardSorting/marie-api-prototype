@@ -5,6 +5,8 @@ export interface ArchitectState {
     entropy: number;
     ratchetLocked: boolean;
     liturgicalPurity: number; // Ecclesiastical health
+    activeGarden?: string;
+    lastPrUrl?: string;
 }
 
 export class Architect {
@@ -18,6 +20,8 @@ export class Architect {
             entropy: initialState?.entropy ?? 0,
             ratchetLocked: initialState?.ratchetLocked ?? false,
             liturgicalPurity: initialState?.liturgicalPurity ?? 100,
+            activeGarden: initialState?.activeGarden,
+            lastPrUrl: initialState?.lastPrUrl,
         };
     }
 
@@ -45,7 +49,21 @@ export class Architect {
     }
 
     public spawnScmRitual(objective: string): string {
-        return `RITUAL BEGIN: Scm Orchestration for: ${objective}`;
+        return `RITUAL BEGIN: Scm Orchestration for: ${objective}. Preparing the Ecclesiastical Infrastructure.`;
+    }
+
+    public initiateAscension(prUrl: string): void {
+        this.state.lastPrUrl = prUrl;
+        this.state.spiritPressure += 10;
+        console.log(`[Architect] Ascension initiated: ${prUrl}`);
+    }
+
+    public markGarden(path: string): void {
+        this.state.activeGarden = path;
+    }
+
+    public clearGarden(): void {
+        this.state.activeGarden = undefined;
     }
 
     // Domain rules

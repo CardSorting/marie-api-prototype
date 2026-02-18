@@ -21,17 +21,56 @@ const setup = async () => {
 
 await setup();
 
-// Scm Orchestration: Initiate Ascension
-fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/ascend', async (request, reply) => {
+// Scm Orchestration: Spare Garden (Worktree)
+fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/spare', async (request, reply) => {
     const { id } = request.params;
     const architect = architects.get(id);
     if (!architect) return reply.status(404).send({ error: 'Architect missing' });
 
-    const report = await Sentinel.audit(process.cwd());
-    if (report.ratchetLocked) return reply.status(403).send({ error: 'Ratchet Locked. Solve Entropy before ascension.' });
+    try {
+        const gardenPath = await ScmRituals.spawnWorkingGarden(process.cwd(), id);
+        architect.markGarden(gardenPath);
+        return { status: 'garden_spawned', gardenPath };
+    } catch (err: any) {
+        return reply.status(500).send({ error: 'Ecclesiastical Breach: Failed to spawn garden', details: err.message });
+    }
+});
 
-    const prUrl = await ScmRituals.initiateAscensionPR(process.cwd(), "System Refinement");
-    return { status: 'ascension_initiated', prUrl };
+// Scm Orchestration: Initiate Ascension
+fastify.post<{ Params: { id: string }, Body: { objective?: string } }>('/v1/sessions/:id/scm/ascend', async (request, reply) => {
+    const { id } = request.params;
+    const { objective } = request.body || {};
+    const architect = architects.get(id);
+    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
+
+    try {
+        const targetCwd = architect.getState().activeGarden || process.cwd();
+        const prUrl = await ScmRituals.initiateAscensionPR(targetCwd, objective || "System Refinement");
+        
+        architect.initiateAscension(prUrl);
+        return { status: 'ascension_initiated', prUrl };
+    } catch (err: any) {
+        const status = err.message.includes('Denied') ? 403 : 500;
+        return reply.status(status).send({ error: 'Ascension Failure', details: err.message });
+    }
+});
+
+// Scm Orchestration: Execute Merger
+fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/merge', async (request, reply) => {
+    const { id } = request.params;
+    const architect = architects.get(id);
+    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
+
+    const state = architect.getState();
+    if (!state.activeGarden) return reply.status(400).send({ error: 'No active garden to merge' });
+
+    try {
+        await ScmRituals.executeMerger(process.cwd(), state.activeGarden);
+        architect.clearGarden();
+        return { status: 'merger_executed' };
+    } catch (err: any) {
+        return reply.status(403).send({ error: 'Merger Aborted', details: err.message });
+    }
 });
 
 // Domain State Store

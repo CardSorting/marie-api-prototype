@@ -1,0 +1,164 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import websocket from '@fastify/websocket';
+import { MarieVertexEngine } from '../infrastructure/MarieVertexEngine.js';
+import { Architect } from '../domain/Architect.js';
+import { z } from 'zod';
+import * as crypto from 'node:crypto';
+import { Sentinel } from './analysis/Sentinel.js';
+import { Healer } from './analysis/Healer.js';
+import { ScmRituals } from '../domain/rituals/ScmRituals.js';
+const fastify = Fastify({ logger: true });
+const engine = new MarieVertexEngine();
+// Register Plugins
+const setup = async () => {
+    await fastify.register(cors, { origin: true });
+    await fastify.register(websocket);
+};
+await setup();
+// Scm Orchestration: Spare Garden (Worktree)
+fastify.post('/v1/sessions/:id/scm/spare', async (request, reply) => {
+    const { id } = request.params;
+    const architect = architects.get(id);
+    if (!architect)
+        return reply.status(404).send({ error: 'Architect missing' });
+    const gardenPath = await ScmRituals.spawnWorkingGarden(process.cwd(), id);
+    architect.markGarden(gardenPath);
+    return { status: 'garden_spawned', gardenPath };
+});
+// Scm Orchestration: Initiate Ascension
+fastify.post('/v1/sessions/:id/scm/ascend', async (request, reply) => {
+    const { id } = request.params;
+    const { objective } = request.body || {};
+    const architect = architects.get(id);
+    if (!architect)
+        return reply.status(404).send({ error: 'Architect missing' });
+    const report = await Sentinel.audit(process.cwd());
+    if (report.ratchetLocked)
+        return reply.status(403).send({ error: 'Ratchet Locked. Solve Entropy before ascension.' });
+    const targetCwd = architect.getState().activeGarden || process.cwd();
+    const prUrl = await ScmRituals.initiateAscensionPR(targetCwd, objective || "System Refinement");
+    architect.initiateAscension(prUrl);
+    return { status: 'ascension_initiated', prUrl };
+});
+// Scm Orchestration: Execute Merger
+fastify.post('/v1/sessions/:id/scm/merge', async (request, reply) => {
+    const { id } = request.params;
+    const architect = architects.get(id);
+    if (!architect)
+        return reply.status(404).send({ error: 'Architect missing' });
+    const state = architect.getState();
+    if (!state.activeGarden)
+        return reply.status(400).send({ error: 'No active garden to merge' });
+    await ScmRituals.executeMerger(process.cwd(), state.activeGarden);
+    architect.clearGarden();
+    return { status: 'merger_executed' };
+});
+// Domain State Store
+const architects = new Map();
+// Types
+const ObjectiveSchema = z.object({
+    text: z.string(),
+    playbookId: z.string().optional(),
+});
+// Routes
+fastify.get('/health', async () => {
+    return { status: 'AWAKENED', service: 'MarieYOLO API', scope: 'Intimate' };
+});
+// Ritual: Garden Pulse
+fastify.post('/v1/rituals/pulse', async () => {
+    const logs = await Healer.gardenPulse(process.cwd());
+    return { status: 'pulsed', logs };
+});
+// Ritual: Genesis
+fastify.post('/v1/sessions/:id/genesis', async (request, reply) => {
+    const { id } = request.params;
+    const architect = architects.get(id);
+    if (!architect)
+        return reply.status(404).send({ error: 'Architect missing' });
+    const log = architect.performGenesisRitual();
+    console.log(log);
+    // In a prototype, we just return success
+    return { status: 'genesis_achieved', log };
+});
+// Sentinel Audit Endpoint
+fastify.get('/v1/sentinel/audit', async () => {
+    const report = await Sentinel.audit(process.cwd());
+    return report;
+});
+// Create Session
+fastify.post('/v1/sessions', async (request, reply) => {
+    const sessionId = crypto.randomUUID();
+    const architect = new Architect();
+    architects.set(sessionId, architect);
+    // Initial audit
+    const report = await Sentinel.audit(process.cwd());
+    architect.updateState({
+        entropy: report.entropyScore,
+        liturgicalPurity: report.ecclesiasticalViolations.length > 0 ? 70 : 100
+    });
+    return {
+        id: sessionId,
+        status: 'active',
+        ...architect.getState(),
+        createdAt: new Date().toISOString(),
+    };
+});
+// Submit Objective
+fastify.post('/v1/sessions/:id/objective', async (request, reply) => {
+    const { id } = request.params;
+    const architect = architects.get(id);
+    if (!architect)
+        return reply.status(404).send({ error: 'Architect not found in the void' });
+    const body = ObjectiveSchema.parse(request.body);
+    // Technique: Strategic Planning Ritual
+    console.log(architect.performStrategicPlanning(body.text));
+    // Trigger real engine logic with Sub-Atomic personality
+    engine.processObjective(body.text, async (data) => {
+        if (data.type === 'status') {
+            // Post-execution audit
+            const report = await Sentinel.audit(process.cwd());
+            architect.updateState({
+                spiritPressure: data.spiritPressure,
+                victoryStreak: data.victoryStreak,
+                entropy: report.entropyScore,
+                ratchetLocked: report.ratchetLocked,
+                liturgicalPurity: Math.max(0, 100 - (report.ecclesiasticalViolations.length * 10))
+            });
+            if (report.ratchetLocked) {
+                console.log('🚫 RATCHET LOCKED: Entropy rise detected. Ascension halted.');
+            }
+        }
+        console.log(`[MarieYOLO Update] Session ${id}:`, data);
+    });
+    return { status: 'technique_executed', architect: architect.getState() };
+});
+// WebSocket for real-time updates
+fastify.register(async (fastify) => {
+    fastify.get('/v1/sessions/:id/stream', { websocket: true }, (connection, req) => {
+        const { id } = req.params;
+        const architect = architects.get(id);
+        if (!architect) {
+            connection.socket.send(JSON.stringify({ error: 'Architect not found' }));
+            connection.socket.close();
+            return;
+        }
+        connection.socket.send(JSON.stringify({
+            type: 'status',
+            text: 'Connected to the Vatican Pulse Stream (Sub-Atomic Scoped)',
+            architect: architect.getState()
+        }));
+    });
+});
+// Start Server
+const start = async () => {
+    try {
+        await fastify.listen({ port: 3001, host: '0.0.0.0' });
+        console.log('MarieYOLO API listening on http://localhost:3001');
+    }
+    catch (err) {
+        fastify.log.error(err);
+        process.exit(1);
+    }
+};
+start();
