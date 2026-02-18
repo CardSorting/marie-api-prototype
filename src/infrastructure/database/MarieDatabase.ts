@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { Migrator } from 'kysely';
 
-// Import migrations directly for the internal provider
+// Import migrations
+import * as globalRegistry from './migrations/20240100_global_registry.js';
 import * as initialSchema from './migrations/20240101_initial_schema.js';
 import * as engineLogs from './migrations/20240102_engine_logs.js';
 
@@ -52,77 +53,118 @@ export interface EngineLogEntity {
     created_at: string;
 }
 
+interface InstanceWrapper {
+    noormme: NOORMME;
+    lastAccessed: number;
+}
+
 /**
- * MARIE SOVEREIGN LEDGER FACTORY: Manages isolated, high-performance SQLite instances.
- * Implements a "One Project, One Ledger" isolation strategy.
+ * MARIE SOVEREIGN INFRASTRUCTURE: Multi-tenant database orchestration.
+ * Manages a Global Registry and isolated project-specific SQLite environments.
  */
 export class MarieDatabase {
-    private static instances = new Map<string, NOORMME>();
-    private static readonly DB_BASE_DIR = path.join(process.cwd(), '.marie', 'projects');
+    private static instances = new Map<string, InstanceWrapper>();
+    private static globalInstance: NOORMME | null = null;
+    
+    private static readonly BASE_DIR = path.join(process.cwd(), '.marie');
+    private static readonly REGISTRY_PATH = path.join(MarieDatabase.BASE_DIR, 'global_registry.sqlite');
+    private static readonly PROJECTS_DIR = path.join(MarieDatabase.BASE_DIR, 'projects');
+    
+    private static readonly MAX_OPEN_PROJECTS = 50; // LRU threshold to prevent file descriptor leakage
 
     /**
-     * Retrieves or initializes a unique, isolated database instance for a specific project.
+     * Retrieves the Global Registry instance (Tenant & User metadata).
+     */
+    public static async getGlobalRegistry(): Promise<NOORMME> {
+        if (this.globalInstance) return this.globalInstance;
+
+        await fs.mkdir(this.BASE_DIR, { recursive: true });
+        this.globalInstance = new NOORMME({
+            dialect: 'sqlite',
+            connection: { database: this.REGISTRY_PATH, host: 'localhost', port: 0, username: '', password: '' },
+            automation: { enableAutoOptimization: true }
+        });
+
+        await this.globalInstance.initialize();
+        await this.runMigrations(this.globalInstance, { '20240100_global_registry': globalRegistry });
+        return this.globalInstance;
+    }
+
+    /**
+     * Retrieves an isolated, high-performance database instance for a specific user project.
+     * Automatically applies LRU eviction if too many projects are open.
      */
     public static async getProjectInstance(projectId: string): Promise<NOORMME> {
-        if (this.instances.has(projectId)) {
-            return this.instances.get(projectId)!;
+        const now = Date.now();
+        const existing = this.instances.get(projectId);
+        
+        if (existing) {
+            existing.lastAccessed = now;
+            return existing.noormme;
         }
 
-        const projectDir = path.join(this.DB_BASE_DIR, projectId);
+        // LRU Eviction: Close oldest instance if over threshold
+        if (this.instances.size >= this.MAX_OPEN_PROJECTS) {
+            const entries = Array.from(this.instances.entries());
+            if (entries.length > 0) {
+                const oldest = entries.sort((a, b) => a[1].lastAccessed - b[1].lastAccessed)[0];
+                console.log(`[Database] LRU Eviction: Closing idle ledger for project ${oldest[0]}`);
+                await oldest[1].noormme.close();
+                this.instances.delete(oldest[0]);
+            }
+        }
+
+        const projectDir = path.join(this.PROJECTS_DIR, projectId);
         const dbPath = path.join(projectDir, 'ledger.sqlite');
-        
         await fs.mkdir(projectDir, { recursive: true });
 
         const instance = new NOORMME({
             dialect: 'sqlite',
-            connection: {
-                database: dbPath,
-                host: 'localhost',
-                port: 0,
-                username: '',
-                password: ''
-            },
-            automation: {
-                enableAutoOptimization: true,
-            },
-            logging: {
-                enabled: process.env.NODE_ENV !== 'production',
-                level: 'info'
-            }
+            connection: { database: dbPath, host: 'localhost', port: 0, username: '', password: '' },
+            automation: { enableAutoOptimization: true },
+            logging: { enabled: process.env.NODE_ENV !== 'production', level: 'info' }
         });
 
         await instance.initialize();
         
-        // Apply High-Performance Sovereign PRAGMAs
+        // Optimize for multi-user concurrency and user app performance
         await instance.execute('PRAGMA journal_mode = WAL');
         await instance.execute('PRAGMA synchronous = NORMAL');
+        await instance.execute('PRAGMA busy_timeout = 5000'); // Wait 5s for locks
+        await instance.execute('PRAGMA cache_size = -20000'); // 20MB cache
+        await instance.execute('PRAGMA mmap_size = 268435456'); // 256MB memory map
         await instance.execute('PRAGMA temp_store = MEMORY');
-        await instance.execute('PRAGMA mmap_size = 30000000000'); 
 
-        await this.runMigrations(instance);
-        this.instances.set(projectId, instance);
+        // Run System Migrations (The Sacred Schema)
+        await this.runMigrations(instance, {
+            '20240101_initial_schema': initialSchema,
+            '20240102_engine_logs': engineLogs
+        });
 
+        this.instances.set(projectId, { noormme: instance, lastAccessed: now });
         return instance;
     }
 
-    private static async runMigrations(instance: NOORMME): Promise<void> {
-        const db = instance.getKysely();
-        
+    /**
+     * Gets a generic repository for any table in a project (Sacred or Profane).
+     * Useful for user applications to interact with their custom schema.
+     */
+    public static async getDynamicRepository<T>(projectId: string, tableName: string) {
+        const instance = await this.getProjectInstance(projectId);
+        return instance.getRepository<T>(tableName);
+    }
+
+    private static async runMigrations(instance: NOORMME, migrations: Record<string, any>): Promise<void> {
         const migrator = new Migrator({
-            db,
-            provider: {
-                getMigrations: async () => ({
-                    '20240101_initial_schema': initialSchema,
-                    '20240102_engine_logs': engineLogs,
-                })
-            }
+            db: instance.getKysely(),
+            provider: { getMigrations: async () => migrations }
         });
 
         const { error, results } = await migrator.migrateToLatest();
-
+        
         results?.forEach((it) => {
             if (it.status === 'Success') {
-                console.log(`[Database] [${instance.getKysely().getExecutor().constructor.name}] Sanctified: Migration "${it.migrationName}" executed.`);
+                console.log(`[Database] Migration "${it.migrationName}" sanctified.`);
             }
         });
 
@@ -135,18 +177,24 @@ export class MarieDatabase {
     }
 
     /**
-     * Creates an atomic backup of a project's Ledger.
+     * Facilitates the "Genesis Ritual" for a user application.
+     * Executes raw DDL provided by the Architect to build the user's custom tables.
      */
+    public static async applyUserSchema(projectId: string, ddl: string): Promise<void> {
+        const instance = await this.getProjectInstance(projectId);
+        console.log(`[Database] [${projectId}] Executing Genesis Ritual (User Schema DDL)...`);
+        
+        await instance.execute(ddl);
+        await instance.refreshSchema();
+        console.log(`[Database] [${projectId}] Genesis Ritual Complete. User tables awakened.`);
+    }
+
     public static async backup(projectId: string): Promise<string> {
         const instance = await this.getProjectInstance(projectId);
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const backupDir = path.join(this.DB_BASE_DIR, projectId, 'backups');
-        const backupPath = path.join(backupDir, `ledger_${timestamp}.sqlite`);
-        
-        await fs.mkdir(backupDir, { recursive: true });
+        const backupPath = path.join(this.PROJECTS_DIR, projectId, 'backups', `ledger_${timestamp}.sqlite`);
+        await fs.mkdir(path.dirname(backupPath), { recursive: true });
         await instance.execute(`VACUUM INTO '${backupPath}'`);
-        
-        console.log(`[Database] [${projectId}] Holy Relic backed up to: ${backupPath}`);
         return backupPath;
     }
 
@@ -161,18 +209,11 @@ export class MarieDatabase {
         console.log(`[Database] [${projectId}] Compaction Ritual Complete.`);
     }
 
-    /**
-     * Shuts down all active connections gracefully.
-     */
     public static async shutdown(): Promise<void> {
-        console.log('[Database] Sealing all Sovereign Ledgers...');
-        for (const [projectId, instance] of this.instances.entries()) {
-            try {
-                await this.backup(projectId);
-                await instance.close();
-            } catch (err) {
-                console.error(`[Database] Failed to seal ledger for ${projectId}:`, err);
-            }
+        console.log('[Database] Sealing all multi-tenant connections...');
+        if (this.globalInstance) await this.globalInstance.close();
+        for (const [projectId, wrapper] of this.instances.entries()) {
+            await wrapper.noormme.close();
         }
         this.instances.clear();
     }
