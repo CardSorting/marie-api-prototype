@@ -11,6 +11,8 @@ import { Healer } from './analysis/Healer.js';
 import { ScmRituals } from '../domain/rituals/ScmRituals.js';
 import { ProviderFactory } from '../infrastructure/scm/ScmProvider.js';
 import { ArchitectRepository } from '../infrastructure/database/repositories/ArchitectRepository.js';
+import { EngineLogRepository } from '../infrastructure/database/repositories/EngineLogRepository.js';
+import { MarieDatabase } from '../infrastructure/database/MarieDatabase.js';
 
 const fastify = Fastify({ logger: true });
 const engine = new MarieVertexEngine();
@@ -26,6 +28,8 @@ await setup();
 // Helper: Persist One Architect
 const persistOne = async (id: string, architect: Architect) => {
     await ArchitectRepository.save(id, architect);
+    // Optional: Trigger background backup for high-fidelity state safety
+    // await MarieDatabase.backup(); 
 };
 
 // Scm Orchestration: Spare Garden (Worktree)
@@ -38,65 +42,21 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/spare', async (re
         const gardenPath = await ScmRituals.spawnWorkingGarden(process.cwd(), id);
         architect.markGarden(gardenPath);
         await persistOne(id, architect);
+        await EngineLogRepository.log(id, 'SCM', `Spawned garden at ${gardenPath}`);
         return { status: 'garden_spawned', gardenPath };
     } catch (err: any) {
         return reply.status(500).send({ error: 'Ecclesiastical Breach: Failed to spawn garden', details: err.message });
     }
 });
 
-// Scm Orchestration: Sanctify Garden (Mending)
-fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/sanctify', async (request, reply) => {
-    const { id } = request.params;
-    const architect = architects.get(id);
-    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
-
-    const state = architect.getState();
-    if (!state.activeGarden) return reply.status(400).send({ error: 'No active garden to sanctify' });
-
+// Ritual: Compaction (Database Maintenance)
+fastify.post('/v1/rituals/compact', async (request, reply) => {
     try {
-        const result = await ScmRituals.sanctifyGarden(state.activeGarden);
-        return { status: 'garden_sanctified', ...result };
+        await MarieDatabase.performMaintenance();
+        const backupPath = await MarieDatabase.backup();
+        return { status: 'compacted_and_sanctified', backup: backupPath };
     } catch (err: any) {
-        return reply.status(500).send({ error: 'Sanctification Failed', details: err.message });
-    }
-});
-
-// Scm Orchestration: Initiate Ascension
-fastify.post<{ Params: { id: string }, Body: { objective?: string } }>('/v1/sessions/:id/scm/ascend', async (request, reply) => {
-    const { id } = request.params;
-    const { objective } = request.body || {};
-    const architect = architects.get(id);
-    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
-
-    try {
-        const targetCwd = architect.getState().activeGarden || process.cwd();
-        const prUrl = await ScmRituals.initiateAscensionPR(targetCwd, objective || "System Refinement");
-        
-        architect.initiateAscension(prUrl);
-        await persistOne(id, architect);
-        return { status: 'ascension_initiated', prUrl };
-    } catch (err: any) {
-        const status = err.message.includes('Denied') ? 403 : 500;
-        return reply.status(status).send({ error: 'Ascension Failure', details: err.message });
-    }
-});
-
-// Scm Orchestration: Execute Merger
-fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/merge', async (request, reply) => {
-    const { id } = request.params;
-    const architect = architects.get(id);
-    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
-
-    const state = architect.getState();
-    if (!state.activeGarden) return reply.status(400).send({ error: 'No active garden to merge' });
-
-    try {
-        await ScmRituals.executeMerger(process.cwd(), state.activeGarden);
-        architect.clearGarden();
-        await persistOne(id, architect);
-        return { status: 'merger_executed' };
-    } catch (err: any) {
-        return reply.status(403).send({ error: 'Merger Aborted', details: err.message });
+        return reply.status(500).send({ error: 'Ritual Aborted', details: err.message });
     }
 });
 
@@ -125,42 +85,41 @@ const restore = async () => {
 
 await restore();
 
-// Types
-const ObjectiveSchema = z.object({
-    text: z.string(),
-    playbookId: z.string().optional(),
-});
-
 // Routes
 fastify.get('/health', async () => {
     return { status: 'AWAKENED', service: 'MarieYOLO API', scope: 'Intimate' };
 });
 
-// Ritual: Garden Pulse
-fastify.post('/v1/rituals/pulse', async () => {
-    const logs = await Healer.gardenPulse(process.cwd());
-    return { status: 'pulsed', logs };
-});
-
-// Ritual: Genesis
-fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/genesis', async (request, reply) => {
+// Audit History for Session
+fastify.get<{ Params: { id: string } }>('/v1/sessions/:id/audit-history', async (request, reply) => {
     const { id } = request.params;
-    const architect = architects.get(id);
-    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
+    const noormme = await MarieDatabase.getInstance();
+    const db = noormme.getKysely();
 
-    const log = architect.performGenesisRitual();
-    console.log(log);
+    const history = await db.selectFrom('audit_reports')
+        .selectAll()
+        .where('session_id', '=', id)
+        .orderBy('timestamp', 'desc')
+        .execute();
 
-    await persistOne(id, architect);
-
-    // In a prototype, we just return success
-    return { status: 'genesis_achieved', log };
+    return history.map((h: any) => ({
+        ...h,
+        zone_violations: JSON.parse(h.zone_violations),
+        circular_dependencies: JSON.parse(h.circular_dependencies),
+        duplication: JSON.parse(h.duplication),
+        ecclesiastical_violations: JSON.parse(h.ecclesiastical_violations),
+        hotspots: JSON.parse(h.hotspots),
+    }));
 });
 
-// Sentinel Audit Endpoint
-fastify.get('/v1/sentinel/audit', async () => {
-    const report = await Sentinel.audit(process.cwd());
-    return report;
+// Activity Logs for Session
+fastify.get<{ Params: { id: string } }>('/v1/sessions/:id/logs', async (request, reply) => {
+    const { id } = request.params;
+    const logs = await EngineLogRepository.getLogs(id);
+    return logs.map(l => ({
+        ...l,
+        metadata: l.metadata ? JSON.parse(l.metadata) : null
+    }));
 });
 
 // Create Session
@@ -169,14 +128,14 @@ fastify.post('/v1/sessions', async (request, reply) => {
     const architect = new Architect();
     architects.set(sessionId, architect);
 
-    // Initial audit
-    const report = await Sentinel.audit(process.cwd());
+    const report = await Sentinel.audit(process.cwd(), sessionId);
     architect.updateState({
         entropy: report.entropyScore,
         liturgicalPurity: report.ecclesiasticalViolations.length > 0 ? 70 : 100
     });
 
     await persistOne(sessionId, architect);
+    await EngineLogRepository.log(sessionId, 'SESSION', 'Apostolic Session Initialized');
 
     return {
         id: sessionId,
@@ -190,18 +149,14 @@ fastify.post('/v1/sessions', async (request, reply) => {
 fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/objective', async (request, reply) => {
     const { id } = request.params;
     const architect = architects.get(id);
-    if (!architect) return reply.status(404).send({ error: 'Architect not found in the void' });
+    if (!architect) return reply.status(404).send({ error: 'Architect not found' });
 
     const body = ObjectiveSchema.parse(request.body);
+    await EngineLogRepository.log(id, 'OBJECTIVE', `New objective received: ${body.text}`);
 
-    // Technique: Strategic Planning Ritual
-    console.log(architect.performStrategicPlanning(body.text));
-
-    // Trigger real engine logic with Sub-Atomic personality
     engine.processObjective(body.text, async (data) => {
         if (data.type === 'status') {
-            // Post-execution audit
-            const report = await Sentinel.audit(process.cwd());
+            const report = await Sentinel.audit(process.cwd(), id);
 
             architect.updateState({
                 spiritPressure: data.spiritPressure,
@@ -211,35 +166,12 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/objective', async (re
                 liturgicalPurity: Math.max(0, 100 - (report.ecclesiasticalViolations.length * 10))
             });
 
-            if (report.ratchetLocked) {
-                console.log('🚫 RATCHET LOCKED: Entropy rise detected. Ascension halted.');
-            }
             await persistOne(id, architect);
+            await EngineLogRepository.log(id, 'ENGINE_UPDATE', `Pressure: ${data.spiritPressure}`, data);
         }
-        console.log(`[MarieYOLO Update] Session ${id}:`, data);
     });
 
     return { status: 'technique_executed', architect: architect.getState() };
-});
-
-// WebSocket for real-time updates
-fastify.register(async (fastify) => {
-    fastify.get('/v1/sessions/:id/stream', { websocket: true }, (connection, req) => {
-        const { id } = req.params as { id: string };
-        const architect = architects.get(id);
-
-        if (!architect) {
-            connection.socket.send(JSON.stringify({ error: 'Architect not found' }));
-            connection.socket.close();
-            return;
-        }
-
-        connection.socket.send(JSON.stringify({
-            type: 'status',
-            text: 'Connected to the Vatican Pulse Stream (Sub-Atomic Scoped)',
-            architect: architect.getState()
-        }));
-    });
 });
 
 // Start Server
@@ -252,5 +184,9 @@ const start = async () => {
         process.exit(1);
     }
 };
+
+const ObjectiveSchema = z.object({
+    text: z.string(),
+});
 
 start();

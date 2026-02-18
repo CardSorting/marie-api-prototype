@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import * as crypto from "node:crypto";
 import { ComplexityService } from "./ComplexityService.js";
+import { AuditRepository } from "../../infrastructure/database/repositories/AuditRepository.js";
 
 export interface SentinelReport {
     timestamp: string;
@@ -37,7 +38,7 @@ export class Sentinel {
 
     private static readonly STATE_FILE = ".marie/sentinel_state.json";
 
-    public static async audit(workingDir: string): Promise<SentinelReport> {
+    public static async audit(workingDir: string, sessionId?: string): Promise<SentinelReport> {
         const allFiles = await this.getAllFiles(workingDir);
         const state = await this.loadState(workingDir);
 
@@ -120,7 +121,7 @@ export class Sentinel {
             passed: entropyDelta <= 0 && stability !== "Toxic"
         };
 
-        // 6. Persistence
+        // 6. Persistence (Legacy + Database)
         await this.saveState(workingDir, {
             lastEntropy: entropyScore,
             history: [...state.history, { date: report.timestamp, entropy: entropyScore }].slice(-20),
@@ -128,6 +129,13 @@ export class Sentinel {
         });
 
         await this.writeLog(workingDir, report);
+        
+        // ⛪ Persist to Holy Database
+        try {
+            await AuditRepository.save(report, sessionId);
+        } catch (dbErr) {
+            console.error('[Sentinel] Failed to persist audit to database:', dbErr);
+        }
 
         return report;
     }
