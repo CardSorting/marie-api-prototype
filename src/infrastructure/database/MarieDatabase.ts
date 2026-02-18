@@ -53,59 +53,60 @@ export interface EngineLogEntity {
 }
 
 /**
- * MARIE SOVEREIGN LEDGER: A high-performance, single-file SQLite architecture.
- * Optimized for local sovereignty, atomic persistence, and zero-latency retrieval.
+ * MARIE SOVEREIGN LEDGER FACTORY: Manages isolated, high-performance SQLite instances.
+ * Implements a "One Project, One Ledger" isolation strategy.
  */
 export class MarieDatabase {
-    private static instance: NOORMME;
-    private static initialized = false;
-    private static readonly DB_DIR = path.join(process.cwd(), '.marie');
-    private static readonly DB_NAME = 'marie_vatican.sqlite';
-    private static readonly DB_PATH = path.join(MarieDatabase.DB_DIR, MarieDatabase.DB_NAME);
+    private static instances = new Map<string, NOORMME>();
+    private static readonly DB_BASE_DIR = path.join(process.cwd(), '.marie', 'projects');
 
-    public static async getInstance(): Promise<NOORMME> {
-        if (!this.instance) {
-            await fs.mkdir(this.DB_DIR, { recursive: true });
-
-            this.instance = new NOORMME({
-                dialect: 'sqlite',
-                connection: {
-                    database: this.DB_PATH,
-                    host: 'localhost',
-                    port: 0,
-                    username: '',
-                    password: ''
-                },
-                automation: {
-                    enableAutoOptimization: true,
-                },
-                logging: {
-                    enabled: process.env.NODE_ENV !== 'production',
-                    level: 'info'
-                }
-            });
-
-            await this.instance.initialize();
-            
-            // Apply Sovereign PRAGMAs for performance
-            const db = this.instance.getKysely();
-            await this.instance.execute('PRAGMA journal_mode = WAL');
-            await this.instance.execute('PRAGMA synchronous = NORMAL');
-            await this.instance.execute('PRAGMA temp_store = MEMORY');
-            await this.instance.execute('PRAGMA mmap_size = 30000000000'); // 30GB Memory Map if possible
-
-            await this.runMigrations();
-            this.initialized = true;
-
-            // Handle Graceful Shutdown
-            process.on('SIGTERM', async () => await this.shutdown());
-            process.on('SIGINT', async () => await this.shutdown());
+    /**
+     * Retrieves or initializes a unique, isolated database instance for a specific project.
+     */
+    public static async getProjectInstance(projectId: string): Promise<NOORMME> {
+        if (this.instances.has(projectId)) {
+            return this.instances.get(projectId)!;
         }
-        return this.instance;
+
+        const projectDir = path.join(this.DB_BASE_DIR, projectId);
+        const dbPath = path.join(projectDir, 'ledger.sqlite');
+        
+        await fs.mkdir(projectDir, { recursive: true });
+
+        const instance = new NOORMME({
+            dialect: 'sqlite',
+            connection: {
+                database: dbPath,
+                host: 'localhost',
+                port: 0,
+                username: '',
+                password: ''
+            },
+            automation: {
+                enableAutoOptimization: true,
+            },
+            logging: {
+                enabled: process.env.NODE_ENV !== 'production',
+                level: 'info'
+            }
+        });
+
+        await instance.initialize();
+        
+        // Apply High-Performance Sovereign PRAGMAs
+        await instance.execute('PRAGMA journal_mode = WAL');
+        await instance.execute('PRAGMA synchronous = NORMAL');
+        await instance.execute('PRAGMA temp_store = MEMORY');
+        await instance.execute('PRAGMA mmap_size = 30000000000'); 
+
+        await this.runMigrations(instance);
+        this.instances.set(projectId, instance);
+
+        return instance;
     }
 
-    private static async runMigrations(): Promise<void> {
-        const db = this.instance.getKysely();
+    private static async runMigrations(instance: NOORMME): Promise<void> {
+        const db = instance.getKysely();
         
         const migrator = new Migrator({
             db,
@@ -121,52 +122,62 @@ export class MarieDatabase {
 
         results?.forEach((it) => {
             if (it.status === 'Success') {
-                console.log(`[Database] Sanctified: Migration "${it.migrationName}" executed.`);
-            } else if (it.status === 'Error') {
-                console.error(`[Database] Desecration: Failed migration "${it.migrationName}".`);
+                console.log(`[Database] [${instance.getKysely().getExecutor().constructor.name}] Sanctified: Migration "${it.migrationName}" executed.`);
             }
         });
 
         if (error) {
             console.error('[Database] Critical Apostolic Failure:', error);
-            process.exit(1);
+            throw error;
         }
 
-        await this.instance.refreshSchema();
+        await instance.refreshSchema();
     }
 
     /**
-     * Creates an atomic backup of the Sovereign Ledger.
+     * Creates an atomic backup of a project's Ledger.
      */
-    public static async backup(): Promise<string> {
+    public static async backup(projectId: string): Promise<string> {
+        const instance = await this.getProjectInstance(projectId);
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const backupPath = path.join(this.DB_DIR, `backups/marie_vatican_${timestamp}.sqlite`);
+        const backupDir = path.join(this.DB_BASE_DIR, projectId, 'backups');
+        const backupPath = path.join(backupDir, `ledger_${timestamp}.sqlite`);
         
-        await fs.mkdir(path.dirname(backupPath), { recursive: true });
+        await fs.mkdir(backupDir, { recursive: true });
+        await instance.execute(`VACUUM INTO '${backupPath}'`);
         
-        // Use SQLite's safe vacuum-into for atomic backups
-        await this.instance.execute(`VACUUM INTO '${backupPath}'`);
-        
-        console.log(`[Database] Holy Relic backed up to: ${backupPath}`);
+        console.log(`[Database] [${projectId}] Holy Relic backed up to: ${backupPath}`);
         return backupPath;
     }
 
     /**
-     * Performs maintenance rituals to optimize storage and integrity.
+     * Performs maintenance rituals on a specific project database.
      */
-    public static async performMaintenance(): Promise<void> {
-        console.log('[Database] Beginning Compaction Ritual...');
-        await this.instance.execute('VACUUM');
-        await this.instance.execute('ANALYZE');
-        console.log('[Database] Compaction Ritual Complete.');
+    public static async performMaintenance(projectId: string): Promise<void> {
+        const instance = await this.getProjectInstance(projectId);
+        console.log(`[Database] [${projectId}] Beginning Compaction Ritual...`);
+        await instance.execute('VACUUM');
+        await instance.execute('ANALYZE');
+        console.log(`[Database] [${projectId}] Compaction Ritual Complete.`);
     }
 
+    /**
+     * Shuts down all active connections gracefully.
+     */
     public static async shutdown(): Promise<void> {
-        if (this.instance && this.initialized) {
-            console.log('[Database] Sealing the Sovereign Ledger...');
-            await this.backup(); // Final backup on shutdown
-            await this.instance.close();
-            this.initialized = false;
+        console.log('[Database] Sealing all Sovereign Ledgers...');
+        for (const [projectId, instance] of this.instances.entries()) {
+            try {
+                await this.backup(projectId);
+                await instance.close();
+            } catch (err) {
+                console.error(`[Database] Failed to seal ledger for ${projectId}:`, err);
+            }
         }
+        this.instances.clear();
     }
 }
+
+// Global Lifecycle Hooks
+process.on('SIGTERM', async () => await MarieDatabase.shutdown());
+process.on('SIGINT', async () => await MarieDatabase.shutdown());

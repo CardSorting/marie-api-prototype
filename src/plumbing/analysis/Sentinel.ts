@@ -38,7 +38,7 @@ export class Sentinel {
 
     private static readonly STATE_FILE = ".marie/sentinel_state.json";
 
-    public static async audit(workingDir: string, sessionId?: string): Promise<SentinelReport> {
+    public static async audit(workingDir: string, projectId: string, sessionId?: string): Promise<SentinelReport> {
         const allFiles = await this.getAllFiles(workingDir);
         const state = await this.loadState(workingDir);
 
@@ -132,7 +132,7 @@ export class Sentinel {
         
         // ⛪ Persist to Holy Database
         try {
-            await AuditRepository.save(report, sessionId);
+            await AuditRepository.save(report, projectId, sessionId);
         } catch (dbErr) {
             console.error('[Sentinel] Failed to persist audit to database:', dbErr);
         }

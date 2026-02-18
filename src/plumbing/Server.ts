@@ -25,36 +25,82 @@ const setup = async () => {
 
 await setup();
 
+// Helper: Get Project ID from Header
+const getProjectId = (request: any): string => {
+    return (request.headers['x-project-id'] as string) || 'global';
+};
+
 // Helper: Persist One Architect
-const persistOne = async (id: string, architect: Architect) => {
-    await ArchitectRepository.save(id, architect);
-    // Optional: Trigger background backup for high-fidelity state safety
-    // await MarieDatabase.backup(); 
+const persistOne = async (id: string, architect: Architect, projectId: string) => {
+    await ArchitectRepository.save(id, architect, projectId);
 };
 
 // Scm Orchestration: Spare Garden (Worktree)
 fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/spare', async (request, reply) => {
     const { id } = request.params;
+    const projectId = getProjectId(request);
     const architect = architects.get(id);
     if (!architect) return reply.status(404).send({ error: 'Architect missing' });
 
     try {
         const gardenPath = await ScmRituals.spawnWorkingGarden(process.cwd(), id);
         architect.markGarden(gardenPath);
-        await persistOne(id, architect);
-        await EngineLogRepository.log(id, 'SCM', `Spawned garden at ${gardenPath}`);
+        await persistOne(id, architect, projectId);
+        await EngineLogRepository.log(projectId, id, 'SCM', `Spawned garden at ${gardenPath}`);
         return { status: 'garden_spawned', gardenPath };
     } catch (err: any) {
         return reply.status(500).send({ error: 'Ecclesiastical Breach: Failed to spawn garden', details: err.message });
     }
 });
 
+// Scm Orchestration: Sanctify Garden (Mending)
+fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/sanctify', async (request, reply) => {
+    const { id } = request.params;
+    const projectId = getProjectId(request);
+    const architect = architects.get(id);
+    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
+
+    const state = architect.getState();
+    if (!state.activeGarden) return reply.status(400).send({ error: 'No active garden to sanctify' });
+
+    try {
+        const result = await ScmRituals.sanctifyGarden(state.activeGarden, projectId, id);
+        await EngineLogRepository.log(projectId, id, 'SCM', `Sanctified garden: ${state.activeGarden}`, result);
+        return { status: 'garden_sanctified', ...result };
+    } catch (err: any) {
+        return reply.status(500).send({ error: 'Sanctification Failed', details: err.message });
+    }
+});
+
+// Scm Orchestration: Initiate Ascension
+fastify.post<{ Params: { id: string }, Body: { objective?: string } }>('/v1/sessions/:id/scm/ascend', async (request, reply) => {
+    const { id } = request.params;
+    const projectId = getProjectId(request);
+    const { objective } = request.body || {};
+    const architect = architects.get(id);
+    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
+
+    try {
+        const targetCwd = architect.getState().activeGarden || process.cwd();
+        const prUrl = await ScmRituals.initiateAscensionPR(targetCwd, objective || "System Refinement", projectId, id);
+        
+        architect.initiateAscension(prUrl);
+        await persistOne(id, architect, projectId);
+        await EngineLogRepository.log(projectId, id, 'SCM', `Ascension PR created: ${prUrl}`);
+        return { status: 'ascension_initiated', prUrl };
+    } catch (err: any) {
+        const status = err.message.includes('Denied') ? 403 : 500;
+        return reply.status(status).send({ error: 'Ascension Failure', details: err.message });
+    }
+});
+
 // Ritual: Compaction (Database Maintenance)
 fastify.post('/v1/rituals/compact', async (request, reply) => {
+    const projectId = getProjectId(request);
     try {
-        await MarieDatabase.performMaintenance();
-        const backupPath = await MarieDatabase.backup();
-        return { status: 'compacted_and_sanctified', backup: backupPath };
+        await MarieDatabase.performMaintenance(projectId);
+        const backupPath = await MarieDatabase.backup(projectId);
+        return { status: 'compacted_and_sanctified', backup: backupPath, projectId };
     } catch (err: any) {
         return reply.status(500).send({ error: 'Ritual Aborted', details: err.message });
     }
@@ -66,20 +112,13 @@ const architects = new Map<string, Architect>();
 // Initial Restore
 const restore = async () => {
     try {
-        const restored = await ArchitectRepository.getAll();
+        const restored = await ArchitectRepository.getAll('global');
         for (const [id, architect] of restored) {
             architects.set(id, architect);
         }
-        console.log(`[Server] Restored ${architects.size} architects from the Holy Database.`);
+        console.log(`[Server] Restored ${architects.size} architects from the Global Ledger.`);
     } catch (err) {
-        console.warn(`[Server] Failed to restore from database, attempting legacy file...`);
-        const state = await ProviderFactory.loadState(process.cwd());
-        if (state) {
-            for (const [id, architectState] of Object.entries(state)) {
-                architects.set(id, new Architect(architectState as any));
-            }
-            console.log(`[Server] Restored ${architects.size} architects from legacy Apostolic Ledger.`);
-        }
+        console.warn(`[Server] Failed to restore from database.`);
     }
 };
 
@@ -93,7 +132,8 @@ fastify.get('/health', async () => {
 // Audit History for Session
 fastify.get<{ Params: { id: string } }>('/v1/sessions/:id/audit-history', async (request, reply) => {
     const { id } = request.params;
-    const noormme = await MarieDatabase.getInstance();
+    const projectId = getProjectId(request);
+    const noormme = await MarieDatabase.getProjectInstance(projectId);
     const db = noormme.getKysely();
 
     const history = await db.selectFrom('audit_reports')
@@ -115,7 +155,8 @@ fastify.get<{ Params: { id: string } }>('/v1/sessions/:id/audit-history', async 
 // Activity Logs for Session
 fastify.get<{ Params: { id: string } }>('/v1/sessions/:id/logs', async (request, reply) => {
     const { id } = request.params;
-    const logs = await EngineLogRepository.getLogs(id);
+    const projectId = getProjectId(request);
+    const logs = await EngineLogRepository.getLogs(projectId, id);
     return logs.map(l => ({
         ...l,
         metadata: l.metadata ? JSON.parse(l.metadata) : null
@@ -125,20 +166,22 @@ fastify.get<{ Params: { id: string } }>('/v1/sessions/:id/logs', async (request,
 // Create Session
 fastify.post('/v1/sessions', async (request, reply) => {
     const sessionId = crypto.randomUUID();
+    const projectId = getProjectId(request);
     const architect = new Architect();
     architects.set(sessionId, architect);
 
-    const report = await Sentinel.audit(process.cwd(), sessionId);
+    const report = await Sentinel.audit(process.cwd(), projectId, sessionId);
     architect.updateState({
         entropy: report.entropyScore,
         liturgicalPurity: report.ecclesiasticalViolations.length > 0 ? 70 : 100
     });
 
-    await persistOne(sessionId, architect);
-    await EngineLogRepository.log(sessionId, 'SESSION', 'Apostolic Session Initialized');
+    await persistOne(sessionId, architect, projectId);
+    await EngineLogRepository.log(projectId, sessionId, 'SESSION', 'Apostolic Session Initialized');
 
     return {
         id: sessionId,
+        projectId,
         status: 'active',
         ...architect.getState(),
         createdAt: new Date().toISOString(),
@@ -148,15 +191,16 @@ fastify.post('/v1/sessions', async (request, reply) => {
 // Submit Objective
 fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/objective', async (request, reply) => {
     const { id } = request.params;
+    const projectId = getProjectId(request);
     const architect = architects.get(id);
     if (!architect) return reply.status(404).send({ error: 'Architect not found' });
 
     const body = ObjectiveSchema.parse(request.body);
-    await EngineLogRepository.log(id, 'OBJECTIVE', `New objective received: ${body.text}`);
+    await EngineLogRepository.log(projectId, id, 'OBJECTIVE', `New objective received: ${body.text}`);
 
     engine.processObjective(body.text, async (data) => {
         if (data.type === 'status') {
-            const report = await Sentinel.audit(process.cwd(), id);
+            const report = await Sentinel.audit(process.cwd(), projectId, id);
 
             architect.updateState({
                 spiritPressure: data.spiritPressure,
@@ -166,8 +210,8 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/objective', async (re
                 liturgicalPurity: Math.max(0, 100 - (report.ecclesiasticalViolations.length * 10))
             });
 
-            await persistOne(id, architect);
-            await EngineLogRepository.log(id, 'ENGINE_UPDATE', `Pressure: ${data.spiritPressure}`, data);
+            await persistOne(id, architect, projectId);
+            await EngineLogRepository.log(projectId, id, 'ENGINE_UPDATE', `Pressure: ${data.spiritPressure}`, data);
         }
     });
 

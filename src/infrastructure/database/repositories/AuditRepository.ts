@@ -3,13 +3,13 @@ import { SentinelReport } from '../../../plumbing/analysis/Sentinel.js';
 import * as crypto from 'node:crypto';
 
 export class AuditRepository {
-    public static async save(report: SentinelReport, sessionId?: string): Promise<void> {
-        const noormme = await MarieDatabase.getInstance();
+    public static async save(report: SentinelReport, projectId: string, sessionId?: string): Promise<void> {
+        const noormme = await MarieDatabase.getProjectInstance(projectId);
         const repo = noormme.getRepository<AuditReportEntity>('audit_reports');
 
         await repo.create({
             id: crypto.randomUUID(),
-            session_id: sessionId || 'global', // 'global' if no session context
+            session_id: sessionId || 'global',
             timestamp: report.timestamp,
             entropy_score: report.entropyScore,
             entropy_delta: report.entropyDelta,
@@ -24,8 +24,8 @@ export class AuditRepository {
         });
     }
 
-    public static async getLatest(sessionId?: string): Promise<AuditReportEntity | null> {
-        const noormme = await MarieDatabase.getInstance();
+    public static async getLatest(projectId: string, sessionId?: string): Promise<AuditReportEntity | null> {
+        const noormme = await MarieDatabase.getProjectInstance(projectId);
         const db = noormme.getKysely();
 
         let query = db.selectFrom('audit_reports')

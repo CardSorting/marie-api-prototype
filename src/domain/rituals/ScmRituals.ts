@@ -20,10 +20,10 @@ export class ScmRituals {
      * RITUAL: Sanctify Garden
      * Automatically applies surgical mending to all files in the garden to reduce entropy.
      */
-    public static async sanctifyGarden(gardenPath: string): Promise<{ entropyBefore: number; entropyAfter: number; fixedCount: number }> {
+    public static async sanctifyGarden(gardenPath: string, projectId: string, sessionId: string): Promise<{ entropyBefore: number; entropyAfter: number; fixedCount: number }> {
         console.log(`[ScmRituals] Sanctifying Garden at ${gardenPath}...`);
         
-        const reportBefore = await Sentinel.audit(gardenPath);
+        const reportBefore = await Sentinel.audit(gardenPath, projectId, sessionId);
         let totalFixed = 0;
 
         const files = await this.getAllGardenFiles(gardenPath);
@@ -32,7 +32,7 @@ export class ScmRituals {
             totalFixed += await SurgicalMender.enforceTypeSovereignty(file);
         }
 
-        const reportAfter = await Sentinel.audit(gardenPath);
+        const reportAfter = await Sentinel.audit(gardenPath, projectId, sessionId);
         
         console.log(`[ScmRituals] Sanctification Complete. Entropy: ${reportBefore.entropyScore} -> ${reportAfter.entropyScore}`);
         return {
@@ -42,9 +42,9 @@ export class ScmRituals {
         };
     }
 
-    public static async initiateAscensionPR(cwd: string, objective: string): Promise<string> {
+    public static async initiateAscensionPR(cwd: string, objective: string, projectId: string, sessionId: string): Promise<string> {
         // 1. Pre-Ascension Audit
-        const report = await Sentinel.audit(cwd);
+        const report = await Sentinel.audit(cwd, projectId, sessionId);
         if (report.ratchetLocked && report.entropyDelta > 5) {
             throw new Error(`Ascension Denied: Critical entropy rise (${report.entropyDelta}). Sanctify the garden first.`);
         }
@@ -81,10 +81,10 @@ ${report.graphDefinition}
         });
     }
 
-    public static async executeMerger(rootCwd: string, gardenPath: string): Promise<void> {
+    public static async executeMerger(rootCwd: string, gardenPath: string, projectId: string, sessionId: string): Promise<void> {
         // 1. Canonical Audit
         console.log(`[ScmRituals] Finalizing Canonical Audit for garden at ${gardenPath}...`);
-        const report = await Sentinel.audit(gardenPath);
+        const report = await Sentinel.audit(gardenPath, projectId, sessionId);
         
         if (report.entropyScore > 120 || report.stability === 'Toxic') {
             throw new Error(`Merger Aborted: Garden stability is ${report.stability}. Entropy (${report.entropyScore}) exceeds canonical limits.`);

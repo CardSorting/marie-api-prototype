@@ -3,8 +3,8 @@ import { Architect } from '../../../domain/Architect.js';
 import * as crypto from 'node:crypto';
 
 export class ArchitectRepository {
-    public static async getAll(): Promise<Map<string, Architect>> {
-        const noormme = await MarieDatabase.getInstance();
+    public static async getAll(projectId?: string): Promise<Map<string, Architect>> {
+        const noormme = await MarieDatabase.getProjectInstance(projectId || 'global');
         const architectsRepo = noormme.getRepository<ArchitectEntity>('architects');
         const db = noormme.getKysely();
 
@@ -21,8 +21,8 @@ export class ArchitectRepository {
         return result;
     }
 
-    public static async save(id: string, architect: Architect): Promise<void> {
-        const noormme = await MarieDatabase.getInstance();
+    public static async save(id: string, architect: Architect, projectId?: string): Promise<void> {
+        const noormme = await MarieDatabase.getProjectInstance(projectId || 'global');
         const db = noormme.getKysely();
 
         const entity = architect.toEntity(id);
@@ -69,8 +69,8 @@ export class ArchitectRepository {
         });
     }
 
-    public static async getById(id: string): Promise<Architect | null> {
-        const noormme = await MarieDatabase.getInstance();
+    public static async getById(id: string, projectId?: string): Promise<Architect | null> {
+        const noormme = await MarieDatabase.getProjectInstance(projectId || 'global');
         const architectsRepo = noormme.getRepository<ArchitectEntity>('architects');
         const db = noormme.getKysely();
 
