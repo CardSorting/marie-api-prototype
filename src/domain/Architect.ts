@@ -27,6 +27,35 @@ export class Architect {
         };
     }
 
+    public static fromEntity(entity: any, objectives: any[] = []): Architect {
+        return new Architect({
+            spiritPressure: entity.spirit_pressure,
+            victoryStreak: entity.victory_streak,
+            trajectory: entity.trajectory,
+            entropy: entity.entropy,
+            ratchetLocked: entity.ratchet_locked === 1,
+            liturgicalPurity: entity.liturgical_purity,
+            activeGarden: entity.active_garden || undefined,
+            lastPrUrl: entity.last_pr_url || undefined,
+            objectiveHistory: objectives.map(o => o.text)
+        });
+    }
+
+    public toEntity(id: string): any {
+        return {
+            id,
+            spirit_pressure: this.state.spiritPressure,
+            victory_streak: this.state.victoryStreak,
+            trajectory: this.state.trajectory,
+            entropy: this.state.entropy,
+            ratchet_locked: this.state.ratchetLocked ? 1 : 0,
+            liturgical_purity: this.state.liturgicalPurity,
+            active_garden: this.state.activeGarden || null,
+            last_pr_url: this.state.lastPrUrl || null,
+            created_at: new Date().toISOString()
+        };
+    }
+
     public updateState(update: Partial<ArchitectState>) {
         this.state = { ...this.state, ...update };
         if (update.objectiveHistory) {
