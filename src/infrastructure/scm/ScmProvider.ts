@@ -22,6 +22,8 @@ export interface ScmProvider {
     manageWorktree(cwd: string, action: 'add' | 'remove', path?: string, branch?: string): Promise<void>;
     createRepo(cwd: string, name: string): Promise<void>;
     merge(cwd: string, source: string, target: string): Promise<void>;
+    rollback(cwd: string, target?: string): Promise<void>;
+    getLog(cwd: string, maxCount?: number): Promise<readonly any[]>;
 }
 
 export class GitProvider implements ScmProvider {
@@ -88,6 +90,16 @@ export class GitProvider implements ScmProvider {
         await this.git(cwd).checkout(target);
         await this.git(cwd).merge([source]);
     }
+
+    async rollback(cwd: string, target: string = 'HEAD'): Promise<void> {
+        console.log(`[GitProvider] Performing Great Restoration to ${target}`);
+        await this.git(cwd).reset(['--hard', target]);
+    }
+
+    async getLog(cwd: string, maxCount: number = 20): Promise<readonly any[]> {
+        const log = await this.git(cwd).log({ maxCount });
+        return log.all;
+    }
 }
 
 export class GitHubProvider implements ScmProvider {
@@ -123,6 +135,15 @@ export class GitHubProvider implements ScmProvider {
 
     async merge(cwd: string, source: string, target: string): Promise<void> {
         console.log(`[GitHubProvider] Merging ${source} into ${target} via GitHub Pull Request API`);
+    }
+
+    async rollback(cwd: string, target?: string): Promise<void> {
+        console.log(`[GitHubProvider] Rollback NOT supported for remote GitHubProvider`);
+    }
+
+    async getLog(cwd: string, maxCount?: number): Promise<readonly any[]> {
+        console.log(`[GitHubProvider] Fetching remote history via API`);
+        return [];
     }
 }
 

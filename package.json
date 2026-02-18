@@ -5,7 +5,10 @@
   "main": "index.js",
   "scripts": {
     "dev": "node --loader ts-node/esm src/plumbing/Server.ts",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "checkpoint": "node --loader ts-node/esm src/plumbing/checkpoint.ts save",
+    "rollback": "node --loader ts-node/esm src/plumbing/checkpoint.ts restore",
+    "checkpoints": "node --loader ts-node/esm src/plumbing/checkpoint.ts list"
   },
   "keywords": [],
   "author": "",
