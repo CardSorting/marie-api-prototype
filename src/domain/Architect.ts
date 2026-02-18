@@ -7,6 +7,7 @@ export interface ArchitectState {
     liturgicalPurity: number; // Ecclesiastical health
     activeGarden?: string;
     lastPrUrl?: string;
+    objectiveHistory: string[];
 }
 
 export class Architect {
@@ -22,11 +23,15 @@ export class Architect {
             liturgicalPurity: initialState?.liturgicalPurity ?? 100,
             activeGarden: initialState?.activeGarden,
             lastPrUrl: initialState?.lastPrUrl,
+            objectiveHistory: initialState?.objectiveHistory ?? [],
         };
     }
 
     public updateState(update: Partial<ArchitectState>) {
         this.state = { ...this.state, ...update };
+        if (update.objectiveHistory) {
+            this.state.objectiveHistory = [...(this.state.objectiveHistory || []), ...update.objectiveHistory];
+        }
     }
 
     public getState(): ArchitectState {
@@ -35,6 +40,7 @@ export class Architect {
 
     // Sub-Atomic Rituals
     public performStrategicPlanning(objective: string): string {
+        this.state.objectiveHistory.push(objective);
         return `RITUAL BEGIN: Mapping the trajectory for objective: ${objective}`;
     }
 

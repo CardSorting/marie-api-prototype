@@ -127,7 +127,25 @@ export class GitHubProvider implements ScmProvider {
 }
 
 export class ProviderFactory {
+    private static readonly STATE_FILE = '.marie/scm_state.json';
+
     public static getProvider(type: 'git' | 'github' = 'git'): ScmProvider {
         return type === 'github' ? new GitHubProvider() : new GitProvider();
+    }
+
+    public static async saveState(cwd: string, state: any): Promise<void> {
+        const dir = path.join(cwd, '.marie');
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(cwd, this.STATE_FILE), JSON.stringify(state, null, 2));
+        console.log(`[ProviderFactory] SCM State persisted to ${this.STATE_FILE}`);
+    }
+
+    public static async loadState(cwd: string): Promise<any | null> {
+        try {
+            const content = await fs.readFile(path.join(cwd, this.STATE_FILE), 'utf8');
+            return JSON.parse(content);
+        } catch {
+            return null;
+        }
     }
 }

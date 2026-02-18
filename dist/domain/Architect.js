@@ -10,16 +10,21 @@ export class Architect {
             liturgicalPurity: initialState?.liturgicalPurity ?? 100,
             activeGarden: initialState?.activeGarden,
             lastPrUrl: initialState?.lastPrUrl,
+            objectiveHistory: initialState?.objectiveHistory ?? [],
         };
     }
     updateState(update) {
         this.state = { ...this.state, ...update };
+        if (update.objectiveHistory) {
+            this.state.objectiveHistory = [...(this.state.objectiveHistory || []), ...update.objectiveHistory];
+        }
     }
     getState() {
         return { ...this.state };
     }
     // Sub-Atomic Rituals
     performStrategicPlanning(objective) {
+        this.state.objectiveHistory.push(objective);
         return `RITUAL BEGIN: Mapping the trajectory for objective: ${objective}`;
     }
     surgicalMend(filePath) {

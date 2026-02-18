@@ -9,6 +9,7 @@ import { Sentinel } from './analysis/Sentinel.js';
 import * as path from 'node:path';
 import { Healer } from './analysis/Healer.js';
 import { ScmRituals } from '../domain/rituals/ScmRituals.js';
+import { ProviderFactory } from '../infrastructure/scm/ScmProvider.js';
 
 const fastify = Fastify({ logger: true });
 const engine = new MarieVertexEngine();
@@ -21,6 +22,15 @@ const setup = async () => {
 
 await setup();
 
+// Helper: Persist All Architects
+const persistAll = async () => {
+    const data: Record<string, any> = {};
+    for (const [id, architect] of architects.entries()) {
+        data[id] = architect.getState();
+    }
+    await ProviderFactory.saveState(process.cwd(), data);
+};
+
 // Scm Orchestration: Spare Garden (Worktree)
 fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/spare', async (request, reply) => {
     const { id } = request.params;
@@ -30,9 +40,27 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/spare', async (re
     try {
         const gardenPath = await ScmRituals.spawnWorkingGarden(process.cwd(), id);
         architect.markGarden(gardenPath);
+        await persistAll();
         return { status: 'garden_spawned', gardenPath };
     } catch (err: any) {
         return reply.status(500).send({ error: 'Ecclesiastical Breach: Failed to spawn garden', details: err.message });
+    }
+});
+
+// Scm Orchestration: Sanctify Garden (Mending)
+fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/sanctify', async (request, reply) => {
+    const { id } = request.params;
+    const architect = architects.get(id);
+    if (!architect) return reply.status(404).send({ error: 'Architect missing' });
+
+    const state = architect.getState();
+    if (!state.activeGarden) return reply.status(400).send({ error: 'No active garden to sanctify' });
+
+    try {
+        const result = await ScmRituals.sanctifyGarden(state.activeGarden);
+        return { status: 'garden_sanctified', ...result };
+    } catch (err: any) {
+        return reply.status(500).send({ error: 'Sanctification Failed', details: err.message });
     }
 });
 
@@ -48,6 +76,7 @@ fastify.post<{ Params: { id: string }, Body: { objective?: string } }>('/v1/sess
         const prUrl = await ScmRituals.initiateAscensionPR(targetCwd, objective || "System Refinement");
         
         architect.initiateAscension(prUrl);
+        await persistAll();
         return { status: 'ascension_initiated', prUrl };
     } catch (err: any) {
         const status = err.message.includes('Denied') ? 403 : 500;
@@ -67,6 +96,7 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/merge', async (re
     try {
         await ScmRituals.executeMerger(process.cwd(), state.activeGarden);
         architect.clearGarden();
+        await persistAll();
         return { status: 'merger_executed' };
     } catch (err: any) {
         return reply.status(403).send({ error: 'Merger Aborted', details: err.message });
@@ -75,6 +105,19 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/scm/merge', async (re
 
 // Domain State Store
 const architects = new Map<string, Architect>();
+
+// Initial Restore
+const restore = async () => {
+    const state = await ProviderFactory.loadState(process.cwd());
+    if (state) {
+        for (const [id, architectState] of Object.entries(state)) {
+            architects.set(id, new Architect(architectState as any));
+        }
+        console.log(`[Server] Restored ${architects.size} architects from Apostolic Ledger.`);
+    }
+};
+
+await restore();
 
 // Types
 const ObjectiveSchema = z.object({
@@ -125,6 +168,8 @@ fastify.post('/v1/sessions', async (request, reply) => {
         liturgicalPurity: report.ecclesiasticalViolations.length > 0 ? 70 : 100
     });
 
+    await persistAll();
+
     return {
         id: sessionId,
         status: 'active',
@@ -161,6 +206,7 @@ fastify.post<{ Params: { id: string } }>('/v1/sessions/:id/objective', async (re
             if (report.ratchetLocked) {
                 console.log('🚫 RATCHET LOCKED: Entropy rise detected. Ascension halted.');
             }
+            await persistAll();
         }
         console.log(`[MarieYOLO Update] Session ${id}:`, data);
     });
