@@ -1,0 +1,41 @@
+{
+  "lastEntropy": 13,
+  "history": [
+    {
+      "date": "2026-02-18T18:41:46.656Z",
+      "entropy": 12.5
+    },
+    {
+      "date": "2026-02-18T18:42:12.379Z",
+      "entropy": 27.5
+    },
+    {
+      "date": "2026-02-18T18:59:06.178Z",
+      "entropy": 13
+    },
+    {
+      "date": "2026-02-18T18:59:06.424Z",
+      "entropy": 13
+    },
+    {
+      "date": "2026-02-18T18:59:19.134Z",
+      "entropy": 13
+    },
+    {
+      "date": "2026-02-18T18:59:19.580Z",
+      "entropy": 13
+    }
+  ],
+  "fileHashes": {
+    "src/domain/Architect.ts": "c8328654bcf4cc060b4ce4fde848e0f728185601fc91592574ef96a6b920c3b4",
+    "src/domain/rituals/ScmRituals.ts": "8a68b0e4efa41a964698b910ae41fffc57938c44e198598789e3eadc886da677",
+    "src/infrastructure/MarieVertexEngine.ts": "c36d5f406944adca43a17f5993a248485f86fa454c1a883dc16421bdbb2cc875",
+    "src/infrastructure/ai/VertexProvider.ts": "6a9a01ba268908b3c60bdbfd8a012f3eca676c1baa45a19d8f9da2f2c4320351",
+    "src/infrastructure/scm/ScmProvider.ts": "57dd3fdc8ef0d20067c738dfd235d68e7c1a5a2d0c5ce0f2fc1b9018347a8aff",
+    "src/plumbing/Server.ts": "e9e66d72197bb96f3241953f3da159e226c5d529d34382e9051c7f0ee2df4c44",
+    "src/plumbing/analysis/ComplexityService.ts": "381b8cc5f0c10b86f3e07466c57f9e97454d22e6f860706f784ab56d02b81e99",
+    "src/plumbing/analysis/Healer.ts": "857a15c1531008ccb1f93fdfe056f0a5d03ec3680789fe9d71c93669f70b382f",
+    "src/plumbing/analysis/Sentinel.ts": "90e01316f20b9eb0272c4b9faa154225a2025f7e78b164e0b4ce47582a49befe",
+    "src/plumbing/analysis/SurgicalMender.ts": "954ef921cb270edc48003eb508e1e02995e56a9c7fb5f3313f41472fc07df747"
+  }
+}
